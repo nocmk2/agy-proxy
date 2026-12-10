@@ -271,3 +271,73 @@ struct LogStoreTests {
         #expect(!rotated.contains("] line-1"))
     }
 }
+
+@Suite("UpdateChecker")
+struct UpdateCheckerTests {
+    @Test func comparesSemanticVersionsAndRejectsInvalidOnes() {
+        #expect(ReleaseVersion("v0.1.0")! < ReleaseVersion("v0.1.1")!)
+        #expect(ReleaseVersion("0.1.9")! < ReleaseVersion("0.2.0")!)
+        #expect(ReleaseVersion("0.9.9")! < ReleaseVersion("1.0.0")!)
+        #expect(ReleaseVersion("v1.2.3") == ReleaseVersion("1.2.3"))
+        #expect(ReleaseVersion("v01.0.0") == nil)
+        #expect(ReleaseVersion("v1.0.0-beta.1") == nil)
+        #expect(ReleaseVersion("1.0") == nil)
+    }
+
+    @Test func parsesNewerStableReleaseAndValidatesAssetURL() throws {
+        let json = """
+        {
+          "tag_name": "v0.1.1",
+          "draft": false,
+          "prerelease": false,
+          "html_url": "https://github.com/nocmk2/agy-proxy/releases/tag/v0.1.1",
+          "body": "Added on-demand update checker.",
+          "assets": [
+            {
+              "name": "AGY-Proxy-0.1.1-universal.dmg",
+              "browser_download_url": "https://github.com/nocmk2/agy-proxy/releases/download/v0.1.1/AGY-Proxy-0.1.1-universal.dmg"
+            }
+          ]
+        }
+        """
+        let result = try UpdateChecker.parse(data: Data(json.utf8), currentVersion: "0.1.0")
+        #expect(result.isUpdateAvailable)
+        #expect(result.currentVersion == "0.1.0")
+        #expect(result.latestVersion == "0.1.1")
+        #expect(result.downloadURL?.absoluteString == "https://github.com/nocmk2/agy-proxy/releases/download/v0.1.1/AGY-Proxy-0.1.1-universal.dmg")
+    }
+
+    @Test func ignoresUntrustedAssetURLsAndRejectsPrereleases() throws {
+        let untrustedAsset = """
+        {
+          "tag_name": "v0.2.0",
+          "draft": false,
+          "prerelease": false,
+          "html_url": "https://github.com/nocmk2/agy-proxy/releases/tag/v0.2.0",
+          "body": "",
+          "assets": [
+            {
+              "name": "AGY-Proxy-0.2.0-universal.dmg",
+              "browser_download_url": "https://evil.example.com/AGY-Proxy-0.2.0-universal.dmg"
+            }
+          ]
+        }
+        """
+        let parsed = try UpdateChecker.parse(data: Data(untrustedAsset.utf8), currentVersion: "0.1.0")
+        #expect(parsed.isUpdateAvailable)
+        #expect(parsed.downloadURL == nil)
+
+        let prerelease = """
+        {
+          "tag_name": "v0.2.0",
+          "draft": false,
+          "prerelease": true,
+          "html_url": "https://github.com/nocmk2/agy-proxy/releases/tag/v0.2.0",
+          "assets": []
+        }
+        """
+        #expect(throws: UpdateCheckError.self) {
+            _ = try UpdateChecker.parse(data: Data(prerelease.utf8), currentVersion: "0.1.0")
+        }
+    }
+}

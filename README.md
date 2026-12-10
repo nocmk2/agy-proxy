@@ -32,8 +32,9 @@ When routing Antigravity (Desktop, IDE, or CLI) through an HTTP/HTTPS proxy or a
   - Installs a self-contained, zero-dependency zsh wrapper at `~/.config/agy-proxy/bin/agy` that reads the exact same `runtime.env` and `no_proxy.list`.
 - **Zero Background Polling**:
   - Event-driven via `NSWorkspace` launch/terminate/wake notifications and on-demand refresh when opening the menu bar dropdown (`0.0%` idle CPU, ~23 MB physical footprint).
-- **Built-in Connectivity Probe**:
+- **Built-in Connectivity Probe & On-Demand Update Check**:
   - Verify your external proxied URL (e.g. `https://antigravity.google/`) and optional internal direct URL via `NO_PROXY`.
+  - Check GitHub Releases for newer stable builds on demand (**Check for Updates…**) without background polling.
 
 ---
 
@@ -59,7 +60,24 @@ Output artifacts are created in `dist/`:
 - `dist/AGY Proxy.app`
 - `dist/AGY-Proxy-<version>-<arch>.dmg`
 
-## Installation & Gatekeeper Note
+## Install with an AI Agent (For AI)
+
+Copy and paste the prompt below to your coding agent (Antigravity, Claude Code, Codex, Cursor, etc.):
+
+```text
+Install and configure AGY Proxy (https://github.com/nocmk2/agy-proxy) on my Mac:
+1. Query https://api.github.com/repos/nocmk2/agy-proxy/releases/latest to get the latest stable release tag, Universal DMG URL (`AGY-Proxy-<version>-universal.dmg`), and the SHA-256 checksum from the release notes.
+2. Download the DMG to a temporary directory and verify its SHA-256 checksum before proceeding.
+3. Mount the DMG (`hdiutil attach`), copy `AGY Proxy.app` into `/Applications/`, unmount the DMG, and clear the quarantine attribute with `xattr -dr com.apple.quarantine "/Applications/AGY Proxy.app"`.
+4. Ask me whether I want to use:
+   - Mode A: Existing Proxy (e.g., local Clash/Mihomo/Surge port such as `127.0.0.1:7890`), OR
+   - Mode B: Managed SSH Tunnel (an SSH host alias from `~/.ssh/config`, local port, and remote host:port).
+   Also ask which internal/corporate domain suffixes should bypass the proxy (to add to `~/.config/agy-proxy/no_proxy.list`).
+5. Launch `/Applications/AGY Proxy.app`, configure `~/.config/agy-proxy/config.json` + `no_proxy.list` (and `runtime.env`) according to my answers, and if I use `agy` CLI, install the wrapper from Settings -> `agy CLI` and place `export PATH="$HOME/.config/agy-proxy/bin:$PATH"` ahead of `~/.local/bin` in `~/.zshenv` and `~/.zshrc`.
+6. Verify connectivity (external URL through proxy + internal domain direct via `NO_PROXY`) and report the results.
+```
+
+## Manual Installation & Gatekeeper Note
 
 1. Open the `.dmg` and drag **AGY Proxy.app** to `/Applications`.
 2. If you downloaded an ad-hoc signed build (not notarized with an Apple Developer ID), clear the quarantine attribute before opening:
@@ -99,3 +117,20 @@ All state lives in `~/.config/agy-proxy/`:
 - **防直连与单实例检测**：代理/隧道不通时拒绝直连；自动识别已在直连或使用旧白名单运行的 Electron 实例并提示一键重启。
 - **零后台轮询**：基于 `NSWorkspace` 事件和菜单点击按需刷新，待机 **0.0% CPU**。
 - **单应用管理多目标**：内置 Antigravity / Antigravity IDE，并支持在设置中添加任意自定义 `.app`，同时一键安装同步 `agy` CLI 包装层。
+- **按需检查更新**：点击菜单栏 **`Check for Updates…`** 校验 GitHub 最新稳定版并直链下载新版 Universal DMG（不做后台轮询）。
+
+### 让 AI 帮你安装配置（For AI 提示词）
+
+直接把下面这段话发给你的 AI 助手（Antigravity / Claude Code / Codex / Cursor 等）：
+
+```text
+帮我在本机安装并配置 AGY Proxy（https://github.com/nocmk2/agy-proxy）：
+1. 查询 https://api.github.com/repos/nocmk2/agy-proxy/releases/latest 获取最新稳定版本号、Universal DMG 下载链接（`AGY-Proxy-<version>-universal.dmg`）以及 Release 说明里的 SHA-256 校验值。
+2. 将 DMG 下载到临时目录并先校验 SHA-256，校验通过后再继续。
+3. 挂载 DMG（`hdiutil attach`），把 `AGY Proxy.app` 拷进 `/Applications/`，卸载 DMG，并执行 `xattr -dr com.apple.quarantine "/Applications/AGY Proxy.app"` 清除隔离属性。
+4. 询问我并确认两件事：
+   - 代理模式选「已有代理（如本机 127.0.0.1:7890）」还是「托管 SSH 隧道（提供 `~/.ssh/config` 里的 Host 别名与端口）」；
+   - 有哪些公司/内网域名后缀需要加入 `~/.config/agy-proxy/no_proxy.list` 直连。
+5. 按我的回答写好 `~/.config/agy-proxy/config.json`、`no_proxy.list` 与 `runtime.env`，启动 `/Applications/AGY Proxy.app`；如果我使用 `agy` CLI，顺便在设置里安装 CLI 包装脚本并把 `export PATH="$HOME/.config/agy-proxy/bin:$PATH"` 配到 `~/.zshenv` 和 `~/.zshrc` 中 `~/.local/bin` 之前。
+6. 最后验证外网走代理和内网走 `NO_PROXY` 直连都正常，并汇报结果。
+```

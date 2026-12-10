@@ -283,6 +283,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(.separator())
 
         // Section 4: System
+        let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0"
+        let updateItem = NSMenuItem(
+            title: "Check for Updates… (v\(appVersion))",
+            action: #selector(checkForUpdatesClicked),
+            keyEquivalent: ""
+        )
+        updateItem.target = self
+        updateItem.isEnabled = busyMessage == nil
+        menu.addItem(updateItem)
+
         let loginItem = NSMenuItem(title: "Start at Login", action: #selector(toggleLoginItemClicked), keyEquivalent: "")
         loginItem.target = self
         loginItem.state = TunnelManager.isLoginItemEnabled(paths: store.paths) ? .on : .off
@@ -485,6 +495,72 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             FileManager.default.createFile(atPath: logURL.path, contents: Data())
         }
         NSWorkspace.shared.open(logURL)
+    }
+
+    @objc private func checkForUpdatesClicked() {
+        let currentVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0"
+        let currentConfig = config
+        let currentBypass = bypass
+        let logURL = store.paths.tunnelLogFile
+        busyMessage = "Checking for updates…"
+        updateStatusIcon()
+
+        Task {
+            do {
+                let result = try await UpdateChecker.checkLatest(
+                    currentVersion: currentVersion,
+                    proxyConfig: currentConfig,
+                    bypass: currentBypass
+                )
+                busyMessage = nil
+                updateStatusIcon()
+
+                if result.isUpdateAvailable {
+                    LogStore.append("Update available: v\(result.currentVersion) -> v\(result.latestVersion)", to: logURL)
+                    showUpdateAvailableAlert(result)
+                } else {
+                    LogStore.append("Update check: up to date (v\(result.currentVersion))", to: logURL)
+                    showAlert(
+                        title: "You’re Up to Date",
+                        message: "AGY Proxy v\(result.currentVersion) is the latest stable release."
+                    )
+                }
+            } catch {
+                busyMessage = nil
+                updateStatusIcon()
+                LogStore.append("Update check failed: \(error.localizedDescription)", to: logURL)
+                showAlert(title: "Update Check Failed", message: error.localizedDescription, style: .warning)
+            }
+        }
+    }
+
+    private func showUpdateAvailableAlert(_ result: UpdateCheckResult) {
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.alertStyle = .informational
+        alert.messageText = "AGY Proxy v\(result.latestVersion) Available"
+        let summary = result.releaseNotes.isEmpty
+            ? "You are currently running v\(result.currentVersion)."
+            : "Current version: v\(result.currentVersion)\n\n\(String(result.releaseNotes.prefix(600)))"
+        alert.informativeText = summary
+
+        if let downloadURL = result.downloadURL {
+            alert.addButton(withTitle: "Download DMG")
+            alert.addButton(withTitle: "View Release Page")
+            alert.addButton(withTitle: "Later")
+            let response = alert.runModal()
+            if response == .alertFirstButtonReturn {
+                NSWorkspace.shared.open(downloadURL)
+            } else if response == .alertSecondButtonReturn {
+                NSWorkspace.shared.open(result.releaseURL)
+            }
+        } else {
+            alert.addButton(withTitle: "View Release Page")
+            alert.addButton(withTitle: "Later")
+            if alert.runModal() == .alertFirstButtonReturn {
+                NSWorkspace.shared.open(result.releaseURL)
+            }
+        }
     }
 
     @objc private func toggleLoginItemClicked() {
