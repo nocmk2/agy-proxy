@@ -3,8 +3,12 @@ name: CI
 on:
   push:
     branches: [main]
-    tags: ["v*"]
   pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build-and-test:
@@ -16,12 +20,7 @@ jobs:
         run: swift test
 
       - name: Build Universal .app and .dmg
-        run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          if [[ "$GITHUB_REF_TYPE" != "tag" ]]; then
-            VERSION="0.1.0-dev"
-          fi
-          VERSION="$VERSION" ARCH="universal" ./scripts/build-app.sh
+        run: VERSION="0.1.1-ci" ARCH="universal" ./scripts/build-app.sh
 
       - name: Upload DMG artifact
         uses: actions/upload-artifact@v4
