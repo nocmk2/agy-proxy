@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import ServiceManagement
 
 public struct ProxyEndpointStatus: Equatable, Sendable {
     public let isReachable: Bool
@@ -65,6 +66,10 @@ public enum TunnelManager {
         <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
         <plist version="1.0">
         <dict>
+          <key>AssociatedBundleIdentifiers</key>
+          <array>
+            <string>\(xmlEscape(ConfigPaths.menubarAgentLabel))</string>
+          </array>
           <key>Label</key>
           <string>\(xmlEscape(ConfigPaths.tunnelAgentLabel))</string>
           <key>ProgramArguments</key>
@@ -94,6 +99,10 @@ public enum TunnelManager {
         <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
         <plist version="1.0">
         <dict>
+          <key>AssociatedBundleIdentifiers</key>
+          <array>
+            <string>\(xmlEscape(ConfigPaths.menubarAgentLabel))</string>
+          </array>
           <key>Label</key>
           <string>\(xmlEscape(ConfigPaths.menubarAgentLabel))</string>
           <key>ProgramArguments</key>
@@ -204,12 +213,35 @@ public enum TunnelManager {
     }
 
     public static func isLoginItemEnabled(paths: ConfigPaths) -> Bool {
-        FileManager.default.fileExists(atPath: paths.menubarAgentPlist.path)
+        if Bundle.main.bundleURL.pathExtension == "app",
+           SMAppService.mainApp.status == .enabled
+        {
+            return true
+        }
+        return FileManager.default.fileExists(atPath: paths.menubarAgentPlist.path)
     }
 
     public static func setLoginItemEnabled(_ enabled: Bool, executablePath: String, paths: ConfigPaths) throws {
         let guiDomain = "gui/\(getuid())"
         let serviceTarget = "\(guiDomain)/\(ConfigPaths.menubarAgentLabel)"
+
+        // Prefer Apple's SMAppService.mainApp when running as a .app bundle so
+        // System Settings -> Login Items displays the proper app icon and display name.
+        if Bundle.main.bundleURL.pathExtension == "app" {
+            _ = CommandRunner.runSync("/bin/launchctl", arguments: ["bootout", serviceTarget])
+            try? FileManager.default.removeItem(at: paths.menubarAgentPlist)
+            do {
+                if enabled {
+                    try SMAppService.mainApp.register()
+                } else if SMAppService.mainApp.status != .notRegistered {
+                    try SMAppService.mainApp.unregister()
+                }
+                return
+            } catch {
+                // Fall through to LaunchAgent with AssociatedBundleIdentifiers if SMAppService rejects an ad-hoc build.
+            }
+        }
+
         if enabled {
             try FileManager.default.createDirectory(at: paths.launchAgentsDir, withIntermediateDirectories: true)
             let plist = renderMenubarLaunchAgentPlist(executablePath: executablePath)

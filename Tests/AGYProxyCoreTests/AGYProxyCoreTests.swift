@@ -141,6 +141,7 @@ struct TunnelManagerTests {
         let dict = try #require(parsed)
         #expect(dict["Label"] as? String == ConfigPaths.tunnelAgentLabel)
         #expect(dict["KeepAlive"] as? Bool == true)
+        #expect(dict["AssociatedBundleIdentifiers"] as? [String] == [ConfigPaths.menubarAgentLabel])
         let args = try #require(dict["ProgramArguments"] as? [String])
         #expect(args.contains("127.0.0.1:17890:127.0.0.1:17890"))
         #expect(args.last == "sg-vps")
