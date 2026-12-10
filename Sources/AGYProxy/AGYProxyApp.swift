@@ -122,17 +122,85 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         ProcessInspector.inspectStates(targets: targets, config: config, bypass: bypass)
     }
 
+    private static func makePortalTemplateIcon() -> NSImage {
+        let size = NSSize(width: 18, height: 18)
+        let image = NSImage(size: size, flipped: false) { _ in
+            guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
+            ctx.setAllowsAntialiasing(true)
+            ctx.setShouldAntialias(true)
+            ctx.setStrokeColor(NSColor.labelColor.cgColor)
+            ctx.setLineCap(.round)
+            ctx.setLineJoin(.round)
+
+            let center = CGPoint(x: 8.2, y: 9.0)
+            let rx: CGFloat = 3.8
+            let ry: CGFloat = 6.2
+            let tilt: CGFloat = -0.32
+            let cosT = cos(tilt)
+            let sinT = sin(tilt)
+
+            func ellipsePoint(_ theta: CGFloat) -> CGPoint {
+                let lx = rx * cos(theta)
+                let ly = ry * sin(theta)
+                return CGPoint(x: center.x + lx * cosT - ly * sinT, y: center.y + lx * sinT + ly * cosT)
+            }
+
+            // 1. Complete tilted portal ring
+            let ring = CGMutablePath()
+            for i in 0...72 {
+                let pt = ellipsePoint(CGFloat(i) / 72.0 * .pi * 2)
+                if i == 0 { ring.move(to: pt) } else { ring.addLine(to: pt) }
+            }
+            ring.closeSubpath()
+            ctx.addPath(ring)
+            ctx.setLineWidth(1.65)
+            ctx.strokePath()
+
+            // 2. Clear small visual gap on left crossing so beam clearly passes OVER left ring,
+            // and keep right ring intact so beam passes BEHIND right ring.
+            ctx.saveGState()
+            ctx.setBlendMode(.clear)
+            ctx.setLineWidth(3.2)
+            ctx.move(to: CGPoint(x: 2.0, y: 5.9))
+            ctx.addLine(to: CGPoint(x: 9.6, y: 9.6))
+            ctx.strokePath()
+            ctx.restoreGState()
+
+            // 3. Draw beam: left segment (over left ring, entering portal) + right tip (exiting portal)
+            ctx.setLineWidth(1.75)
+            ctx.move(to: CGPoint(x: 1.8, y: 5.8))
+            ctx.addLine(to: CGPoint(x: 9.6, y: 9.6))
+            ctx.strokePath()
+
+            // Exiting segment + sleek chevron to upper-right
+            ctx.move(to: CGPoint(x: 13.4, y: 11.4))
+            ctx.addLine(to: CGPoint(x: 16.0, y: 12.6))
+            ctx.strokePath()
+
+            ctx.setLineWidth(1.6)
+            ctx.move(to: CGPoint(x: 13.2, y: 13.7))
+            ctx.addLine(to: CGPoint(x: 16.2, y: 12.7))
+            ctx.addLine(to: CGPoint(x: 14.9, y: 9.8))
+            ctx.strokePath()
+
+            return true
+        }
+        image.isTemplate = true
+        return image
+    }
+
     private func updateStatusIcon() {
         guard let button = statusItem.button else { return }
-        let symbolName = if busyMessage != nil {
-            "arrow.triangle.2.circlepath"
+        let image: NSImage?
+        if busyMessage != nil {
+            image = NSImage(systemSymbolName: "arrow.triangle.2.circlepath", accessibilityDescription: "AGY Proxy")
+            image?.isTemplate = true
         } else if endpointStatus.isReachable {
-            "bolt.shield"
+            image = Self.makePortalTemplateIcon()
         } else {
-            "exclamationmark.triangle"
+            image = NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: "AGY Proxy")
+            image?.isTemplate = true
         }
-        let image = NSImage(systemSymbolName: symbolName, accessibilityDescription: "AGY Proxy")
-        image?.isTemplate = true
         button.image = image
         let modeText = config.mode == .sshTunnel ? "SSH Tunnel" : "Proxy"
         button.toolTip = endpointStatus.isReachable
