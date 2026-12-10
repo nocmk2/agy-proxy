@@ -66,7 +66,7 @@ Output artifacts are created in `dist/`:
    ```bash
    xattr -dr com.apple.quarantine "/Applications/AGY Proxy.app"
    ```
-3. Open **AGY Proxy**, click the portal-tunnel icon in the menu bar, and open **Settings…** (`⌘,`) to configure:
+3. Open **AGY Proxy**, click the honeycomb icon in the menu bar, and open **Settings…** (`⌘,`) to configure:
    - Your proxy endpoint or SSH tunnel host alias (from `~/.ssh/config`)
    - Your internal domains in **NO_PROXY**
    - Any additional custom macOS apps under **Apps**
@@ -82,7 +82,7 @@ All state lives in `~/.config/agy-proxy/`:
 | `no_proxy.list` | Line-delimited `NO_PROXY` / Chromium bypass entries (editable directly) |
 | `runtime.env` | Auto-generated shell env sourced by the `agy` CLI wrapper |
 | `bin/agy` | Optional fail-closed CLI wrapper |
-| `logs/tunnel.log` | Managed SSH tunnel LaunchAgent output |
+| `logs/tunnel.log` | Timestamped activity, probe, app launch, and SSH tunnel log (auto-rotated) |
 
 ## License
 

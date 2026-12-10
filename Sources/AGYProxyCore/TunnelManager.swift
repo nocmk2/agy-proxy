@@ -187,6 +187,10 @@ public enum TunnelManager {
         }
 
         try installOrUpdateTunnelAgent(config: config, paths: paths)
+        LogStore.append(
+            "Reconnecting SSH tunnel to '\(config.sshTunnel.sshHost)' (\(config.sshTunnel.forwardSpec))…",
+            to: paths.tunnelLogFile
+        )
         let guiDomain = "gui/\(getuid())"
         let serviceTarget = "\(guiDomain)/\(ConfigPaths.tunnelAgentLabel)"
 
@@ -197,10 +201,21 @@ public enum TunnelManager {
 
         for _ in 0..<80 {
             if CommandRunner.isTCPPortOpen(host: "127.0.0.1", port: config.sshTunnel.localPort, timeoutMilliseconds: 250) {
+                let status = checkStatus(config: config)
+                let pidText = status.listenerPID.map { " (PID \($0))" } ?? ""
+                LogStore.append(
+                    "SSH tunnel ready on 127.0.0.1:\(config.sshTunnel.localPort)\(pidText)",
+                    to: paths.tunnelLogFile
+                )
                 return
             }
             try? await Task.sleep(for: .milliseconds(100))
         }
+
+        LogStore.append(
+            "ERROR: SSH tunnel to '\(config.sshTunnel.sshHost)' timed out waiting for 127.0.0.1:\(config.sshTunnel.localPort)",
+            to: paths.tunnelLogFile
+        )
 
         let logHint = (try? String(contentsOf: paths.tunnelLogFile, encoding: .utf8))?
             .split(whereSeparator: \.isNewline)

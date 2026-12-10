@@ -48,6 +48,10 @@ final class SettingsViewModel {
         Task {
             do {
                 try store.save(config: currentConfig, bypass: bypass)
+                LogStore.append(
+                    "Settings saved (mode=\(currentConfig.mode.rawValue), endpoint=\(currentConfig.activeDisplayAddress), bypassRules=\(bypass.entries.count))",
+                    to: paths.tunnelLogFile
+                )
                 if currentConfig.mode == .sshTunnel {
                     try TunnelManager.installOrUpdateTunnelAgent(config: currentConfig, paths: paths)
                     try await TunnelManager.reconnect(config: currentConfig, paths: paths)

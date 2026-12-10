@@ -247,3 +247,27 @@ struct CLIWrapperInstallerTests {
         #expect(!CLIWrapperInstaller.status(config: config, paths: paths).isInstalled)
     }
 }
+
+@Suite("LogStore")
+struct LogStoreTests {
+    @Test func appendsTimestampedLinesAndRotatesWhenExceedingLimit() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("agy-log-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let logURL = root.appendingPathComponent("logs/tunnel.log")
+
+        LogStore.append("line-1", to: logURL, maxBytes: 120, keepBytes: 60)
+        LogStore.append("line-2\nline-3", to: logURL, maxBytes: 120, keepBytes: 60)
+        let initial = try String(contentsOf: logURL, encoding: .utf8)
+        #expect(initial.contains("] line-1"))
+        #expect(initial.contains("] line-2"))
+        #expect(initial.contains("] line-3"))
+
+        for i in 4...12 {
+            LogStore.append("entry-\(i)-padding-payload", to: logURL, maxBytes: 120, keepBytes: 60)
+        }
+        let rotated = try String(contentsOf: logURL, encoding: .utf8)
+        #expect(rotated.utf8.count <= 180)
+        #expect(rotated.contains("entry-12-padding-payload"))
+        #expect(!rotated.contains("] line-1"))
+    }
+}

@@ -27,6 +27,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         registerWorkspaceObservers()
         refreshSync()
         updateStatusIcon()
+        let stateText = endpointStatus.isReachable ? "ready" : "unreachable"
+        let pidText = endpointStatus.listenerPID.map { ", pid=\($0)" } ?? ""
+        LogStore.append(
+            "AGY Proxy started (mode=\(config.mode.rawValue), endpoint=\(endpointStatus.address), status=\(stateText)\(pidText), bypassRules=\(bypass.entries.count))",
+            to: store.paths.tunnelLogFile
+        )
         logger.info("AGY Proxy started")
 
         // On first launch (no config.json yet), open Settings so users can pick their proxy/SSH tunnel.
@@ -79,7 +85,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let status = TunnelManager.checkStatus(config: currentConfig)
             if !status.isReachable {
                 logger.notice("SSH tunnel unreachable after wake; reconnecting")
+                LogStore.append("System woke with tunnel unreachable; triggering automatic reconnect", to: paths.tunnelLogFile)
                 try? await TunnelManager.reconnect(config: currentConfig, paths: paths)
+            } else {
+                LogStore.append("System woke; SSH tunnel already healthy (\(status.address))", to: paths.tunnelLogFile)
             }
             refreshAsync()
         }
@@ -122,67 +131,63 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         ProcessInspector.inspectStates(targets: targets, config: config, bypass: bypass)
     }
 
-    private static func makePortalTemplateIcon() -> NSImage {
+    private static func makeHoneycombTemplateIcon() -> NSImage {
         let size = NSSize(width: 18, height: 18)
         let image = NSImage(size: size, flipped: false) { _ in
             guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
             ctx.setAllowsAntialiasing(true)
             ctx.setShouldAntialias(true)
-            ctx.setStrokeColor(NSColor.labelColor.cgColor)
-            ctx.setLineCap(.round)
-            ctx.setLineJoin(.round)
 
-            let center = CGPoint(x: 8.2, y: 9.0)
-            let rx: CGFloat = 3.8
-            let ry: CGFloat = 6.2
-            let tilt: CGFloat = -0.32
-            let cosT = cos(tilt)
-            let sinT = sin(tilt)
+            let origin = CGPoint(x: 9.0, y: 9.0)
+            let spacing: CGFloat = 2.85
+            let hexRadius: CGFloat = 2.28
+            let sqrt3: CGFloat = sqrt(3.0)
 
-            func ellipsePoint(_ theta: CGFloat) -> CGPoint {
-                let lx = rx * cos(theta)
-                let ly = ry * sin(theta)
-                return CGPoint(x: center.x + lx * cosT - ly * sinT, y: center.y + lx * sinT + ly * cosT)
+            func roundedHexPath(center: CGPoint, radius: CGFloat, corner: CGFloat) -> CGPath {
+                var pts: [CGPoint] = []
+                for i in 0..<6 {
+                    let a = CGFloat.pi / 2.0 + CGFloat(i) * (CGFloat.pi / 3.0)
+                    pts.append(CGPoint(x: center.x + radius * cos(a), y: center.y + radius * sin(a)))
+                }
+                let p = CGMutablePath()
+                for i in 0..<6 {
+                    let prev = pts[(i + 5) % 6]
+                    let curr = pts[i]
+                    let next = pts[(i + 1) % 6]
+                    let v1 = CGPoint(x: prev.x - curr.x, y: prev.y - curr.y)
+                    let v2 = CGPoint(x: next.x - curr.x, y: next.y - curr.y)
+                    let l1 = hypot(v1.x, v1.y)
+                    let l2 = hypot(v2.x, v2.y)
+                    let d = min(corner, l1 * 0.42, l2 * 0.42)
+                    let pStart = CGPoint(x: curr.x + v1.x / l1 * d, y: curr.y + v1.y / l1 * d)
+                    let pEnd = CGPoint(x: curr.x + v2.x / l2 * d, y: curr.y + v2.y / l2 * d)
+                    if i == 0 { p.move(to: pStart) } else { p.addLine(to: pStart) }
+                    p.addQuadCurve(to: pEnd, control: curr)
+                }
+                p.closeSubpath()
+                return p
             }
 
-            // 1. Complete tilted portal ring
-            let ring = CGMutablePath()
-            for i in 0...72 {
-                let pt = ellipsePoint(CGFloat(i) / 72.0 * .pi * 2)
-                if i == 0 { ring.move(to: pt) } else { ring.addLine(to: pt) }
+            let coords: [(Int, Int, Bool)] = [
+                (0, 0, true),
+                (1, 0, false), (1, -1, false), (0, -1, false),
+                (-1, 0, false), (-1, 1, false), (0, 1, false),
+            ]
+
+            for (q, r, isCenter) in coords {
+                let cx = origin.x + spacing * (sqrt3 * CGFloat(q) + (sqrt3 / 2.0) * CGFloat(r))
+                let cy = origin.y + spacing * (1.5 * CGFloat(r))
+                let path = roundedHexPath(center: CGPoint(x: cx, y: cy), radius: isCenter ? hexRadius * 1.05 : hexRadius * 0.94, corner: 0.65)
+                ctx.addPath(path)
+                if isCenter {
+                    ctx.setFillColor(NSColor.labelColor.cgColor)
+                    ctx.fillPath()
+                } else {
+                    ctx.setStrokeColor(NSColor.labelColor.cgColor)
+                    ctx.setLineWidth(1.15)
+                    ctx.strokePath()
+                }
             }
-            ring.closeSubpath()
-            ctx.addPath(ring)
-            ctx.setLineWidth(1.65)
-            ctx.strokePath()
-
-            // 2. Clear small visual gap on left crossing so beam clearly passes OVER left ring,
-            // and keep right ring intact so beam passes BEHIND right ring.
-            ctx.saveGState()
-            ctx.setBlendMode(.clear)
-            ctx.setLineWidth(3.2)
-            ctx.move(to: CGPoint(x: 2.0, y: 5.9))
-            ctx.addLine(to: CGPoint(x: 9.6, y: 9.6))
-            ctx.strokePath()
-            ctx.restoreGState()
-
-            // 3. Draw beam: left segment (over left ring, entering portal) + right tip (exiting portal)
-            ctx.setLineWidth(1.75)
-            ctx.move(to: CGPoint(x: 1.8, y: 5.8))
-            ctx.addLine(to: CGPoint(x: 9.6, y: 9.6))
-            ctx.strokePath()
-
-            // Exiting segment + sleek chevron to upper-right
-            ctx.move(to: CGPoint(x: 13.4, y: 11.4))
-            ctx.addLine(to: CGPoint(x: 16.0, y: 12.6))
-            ctx.strokePath()
-
-            ctx.setLineWidth(1.6)
-            ctx.move(to: CGPoint(x: 13.2, y: 13.7))
-            ctx.addLine(to: CGPoint(x: 16.2, y: 12.7))
-            ctx.addLine(to: CGPoint(x: 14.9, y: 9.8))
-            ctx.strokePath()
-
             return true
         }
         image.isTemplate = true
@@ -196,7 +201,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             image = NSImage(systemSymbolName: "arrow.triangle.2.circlepath", accessibilityDescription: "AGY Proxy")
             image?.isTemplate = true
         } else if endpointStatus.isReachable {
-            image = Self.makePortalTemplateIcon()
+            image = Self.makeHoneycombTemplateIcon()
         } else {
             image = NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: "AGY Proxy")
             image?.isTemplate = true
@@ -271,11 +276,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         bypassItem.target = self
         menu.addItem(bypassItem)
 
-        if config.mode == .sshTunnel {
-            let logItem = NSMenuItem(title: "View Tunnel Log", action: #selector(openTunnelLogClicked), keyEquivalent: "")
-            logItem.target = self
-            menu.addItem(logItem)
-        }
+        let logItem = NSMenuItem(title: "View Activity & Tunnel Log", action: #selector(openTunnelLogClicked), keyEquivalent: "")
+        logItem.target = self
+        menu.addItem(logItem)
 
         menu.addItem(.separator())
 
@@ -452,6 +455,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         Task {
             let report = await ProbeRunner.run(config: currentConfig, bypass: currentBypass)
+            LogStore.append("Probe result:\n\(report.summaryText)", to: store.paths.tunnelLogFile)
             busyMessage = nil
             refreshSync()
             updateStatusIcon()

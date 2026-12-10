@@ -165,10 +165,14 @@ public enum ProcessInspector {
 
         let result = CommandRunner.runSync("/usr/bin/open", arguments: openArgs)
         if result.status != 0 {
-            throw AppLaunchError.launchFailed(
-                result.output.isEmpty ? "Failed to launch \(target.name) (exit \(result.status))." : result.output
-            )
+            let errText = result.output.isEmpty ? "Failed to launch \(target.name) (exit \(result.status))." : result.output
+            LogStore.append("ERROR launching \(target.name): \(errText)", to: paths.tunnelLogFile)
+            throw AppLaunchError.launchFailed(errText)
         }
+        LogStore.append(
+            "\(restartIfRunning ? "Restarted" : "Launched") \(target.name) via \(config.activeProxyURL) (\(bypass.entries.count) NO_PROXY rules)",
+            to: paths.tunnelLogFile
+        )
     }
 
     @concurrent

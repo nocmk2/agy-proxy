@@ -2,10 +2,8 @@ import AppKit
 import CoreGraphics
 import Foundation
 
-// Renders a studio-grade modern macOS liquid-glass app icon for AGY Proxy:
-// Seamless Apple continuous squircle + deep obsidian/aurora backdrop +
-// seamless 3D frosted-glass portal ring with a luminous cyan-white tunnel beam
-// threading through it (seamless over/under depth + contact shadow on beam).
+// Renders a modern macOS liquid-glass app icon for AGY Proxy:
+// Deep obsidian continuous squircle + vibrant multicolor iridescent honeycomb hexagonal crystal lattice.
 
 guard CommandLine.arguments.count == 2 else {
     fputs("Usage: make-icon.swift <output-dir-for-iconset>\n", stderr)
@@ -51,113 +49,58 @@ func makeContinuousSquircle(in rect: CGRect) -> CGPath {
     return path
 }
 
-func makeTiltedEllipse(
-    center: CGPoint,
-    rx: CGFloat,
-    ry: CGFloat,
-    tiltRadians: CGFloat,
-    steps: Int = 180
-) -> CGPath {
-    let path = CGMutablePath()
-    let cosT = cos(tiltRadians)
-    let sinT = sin(tiltRadians)
+/// Pointy-top rounded regular hexagon centered at `center` with circumradius `radius`.
+func makeRoundedHexagon(center: CGPoint, radius: CGFloat, cornerRadius: CGFloat) -> CGPath {
+    var vertices: [CGPoint] = []
+    vertices.reserveCapacity(6)
+    for i in 0..<6 {
+        // Pointy-top: start at 90 degrees (pi/2)
+        let angle = CGFloat.pi / 2.0 + CGFloat(i) * (CGFloat.pi / 3.0)
+        vertices.append(CGPoint(
+            x: center.x + radius * cos(angle),
+            y: center.y + radius * sin(angle)
+        ))
+    }
 
-    for i in 0..<steps {
-        let theta = (CGFloat(i) / CGFloat(steps)) * .pi * 2
-        let lx = rx * cos(theta)
-        let ly = ry * sin(theta)
-        let px = center.x + lx * cosT - ly * sinT
-        let py = center.y + lx * sinT + ly * cosT
+    let path = CGMutablePath()
+    let count = vertices.count
+    for i in 0..<count {
+        let prev = vertices[(i + count - 1) % count]
+        let curr = vertices[i]
+        let next = vertices[(i + 1) % count]
+
+        let v1 = CGPoint(x: prev.x - curr.x, y: prev.y - curr.y)
+        let v2 = CGPoint(x: next.x - curr.x, y: next.y - curr.y)
+        let len1 = hypot(v1.x, v1.y)
+        let len2 = hypot(v2.x, v2.y)
+        let d = min(cornerRadius, len1 * 0.45, len2 * 0.45)
+
+        let pStart = CGPoint(x: curr.x + v1.x / len1 * d, y: curr.y + v1.y / len1 * d)
+        let pEnd = CGPoint(x: curr.x + v2.x / len2 * d, y: curr.y + v2.y / len2 * d)
+
         if i == 0 {
-            path.move(to: CGPoint(x: px, y: py))
+            path.move(to: pStart)
         } else {
-            path.addLine(to: CGPoint(x: px, y: py))
+            path.addLine(to: pStart)
         }
+        path.addQuadCurve(to: pEnd, control: curr)
     }
     path.closeSubpath()
     return path
 }
 
-func fillGradient(
-    ctx: CGContext,
-    path: CGPath,
-    colors: [CGColor],
-    locations: [CGFloat],
-    start: CGPoint,
-    end: CGPoint
-) {
-    ctx.saveGState()
-    ctx.addPath(path)
-    ctx.clip()
-    let cs = CGColorSpaceCreateDeviceRGB()
-    if let grad = CGGradient(colorsSpace: cs, colors: colors as CFArray, locations: locations) {
-        ctx.drawLinearGradient(grad, start: start, end: end, options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
-    }
-    ctx.restoreGState()
+struct HexCell {
+    let q: Int
+    let r: Int
+    let ring: Int // 0 = center, 1 = inner 6, 2 = outer accents
 }
 
-func drawSeamlessRing(
-    ctx: CGContext,
-    outerEllipse: CGPath,
-    innerEllipse: CGPath,
-    ringBody: CGPath,
-    center: CGPoint,
-    ry: CGFloat
-) {
-    let cs = CGColorSpaceCreateDeviceRGB()
-
-    // Base opaque frosted metallic-glass body gradient (alpha = 1.0 ensures seamless over-crossing)
-    ctx.saveGState()
-    ctx.addPath(ringBody)
-    ctx.clip()
-    let ringColors: [CGColor] = [
-        CGColor(red: 0.94, green: 0.97, blue: 1.00, alpha: 1.0), // bright icy glass top-left
-        CGColor(red: 0.63, green: 0.76, blue: 0.96, alpha: 1.0), // cool silver-indigo mid
-        CGColor(red: 0.30, green: 0.42, blue: 0.70, alpha: 1.0), // deep sapphire glass shadow
-        CGColor(red: 0.68, green: 0.85, blue: 0.99, alpha: 1.0), // bottom-right bounce light
-    ]
-    if let grad = CGGradient(colorsSpace: cs, colors: ringColors as CFArray, locations: [0.0, 0.36, 0.70, 1.0]) {
-        ctx.drawLinearGradient(
-            grad,
-            start: CGPoint(x: center.x - ry * 0.85, y: center.y + ry),
-            end: CGPoint(x: center.x + ry * 0.85, y: center.y - ry),
-            options: [.drawsBeforeStartLocation, .drawsAfterEndLocation]
-        )
-    }
-
-    // Subtle specular sheen band across upper-right crest
-    let sheen: [CGColor] = [
-        CGColor(red: 1.0, green: 1.0, blue: 1.0, alpha: 0.62),
-        CGColor(red: 1.0, green: 1.0, blue: 1.0, alpha: 0.0),
-    ]
-    if let sg = CGGradient(colorsSpace: cs, colors: sheen as CFArray, locations: [0.0, 1.0]) {
-        let sc = CGPoint(x: center.x + ry * 0.42, y: center.y + ry * 0.35)
-        ctx.drawRadialGradient(sg, startCenter: sc, startRadius: 0, endCenter: sc, endRadius: ry * 0.75, options: [])
-    }
-
-    // Subtle cyan reflection from the beam onto the inner right edge of the glass ring
-    let bounce: [CGColor] = [
-        CGColor(red: 0.20, green: 0.92, blue: 1.0, alpha: 0.50),
-        CGColor(red: 0.20, green: 0.92, blue: 1.0, alpha: 0.0),
-    ]
-    if let bg = CGGradient(colorsSpace: cs, colors: bounce as CFArray, locations: [0.0, 1.0]) {
-        let bc = CGPoint(x: center.x + ry * 0.48, y: center.y + ry * 0.06)
-        ctx.drawRadialGradient(bg, startCenter: bc, startRadius: 0, endCenter: bc, endRadius: ry * 0.55, options: [])
-    }
-    ctx.restoreGState()
-
-    // Crisp glass edge strokes on outer and inner ellipse contours
-    ctx.saveGState()
-    ctx.addPath(outerEllipse)
-    ctx.setLineWidth(3.0)
-    ctx.setStrokeColor(CGColor(red: 1.0, green: 1.0, blue: 1.0, alpha: 0.48))
-    ctx.strokePath()
-
-    ctx.addPath(innerEllipse)
-    ctx.setLineWidth(2.5)
-    ctx.setStrokeColor(CGColor(red: 0.75, green: 0.93, blue: 1.0, alpha: 0.35))
-    ctx.strokePath()
-    ctx.restoreGState()
+func axialToPoint(q: Int, r: Int, spacing: CGFloat, origin: CGPoint) -> CGPoint {
+    // Pointy-top axial coordinates
+    let sqrt3: CGFloat = sqrt(3.0)
+    let x = spacing * (sqrt3 * CGFloat(q) + (sqrt3 / 2.0) * CGFloat(r))
+    let y = spacing * (1.5 * CGFloat(r))
+    return CGPoint(x: origin.x + x, y: origin.y + y)
 }
 
 func renderMaster1024() throws -> CGImage {
@@ -186,9 +129,9 @@ func renderMaster1024() throws -> CGImage {
 
     // 1. Elevation shadow beneath squircle
     ctx.saveGState()
-    ctx.setShadow(offset: CGSize(width: 0, height: -18), blur: 32, color: CGColor(red: 0, green: 0, blue: 0, alpha: 0.34))
+    ctx.setShadow(offset: CGSize(width: 0, height: -18), blur: 32, color: CGColor(red: 0, green: 0, blue: 0, alpha: 0.36))
     ctx.addPath(squircle)
-    ctx.setFillColor(CGColor(red: 0.04, green: 0.05, blue: 0.11, alpha: 1.0))
+    ctx.setFillColor(CGColor(red: 0.04, green: 0.05, blue: 0.09, alpha: 1.0))
     ctx.fillPath()
     ctx.restoreGState()
 
@@ -197,13 +140,13 @@ func renderMaster1024() throws -> CGImage {
     ctx.addPath(squircle)
     ctx.clip()
 
-    // Rich obsidian-to-midnight-sapphire backdrop
+    // Deep obsidian-charcoal glass base so the multicolor honeycomb shines like crystal
     let bgColors: [CGColor] = [
-        CGColor(red: 0.035, green: 0.047, blue: 0.102, alpha: 1.0),
-        CGColor(red: 0.062, green: 0.092, blue: 0.195, alpha: 1.0),
-        CGColor(red: 0.088, green: 0.155, blue: 0.295, alpha: 1.0),
+        CGColor(red: 0.040, green: 0.048, blue: 0.088, alpha: 1.0),
+        CGColor(red: 0.062, green: 0.072, blue: 0.132, alpha: 1.0),
+        CGColor(red: 0.078, green: 0.088, blue: 0.165, alpha: 1.0),
     ]
-    if let bgGrad = CGGradient(colorsSpace: cs, colors: bgColors as CFArray, locations: [0.0, 0.52, 1.0]) {
+    if let bgGrad = CGGradient(colorsSpace: cs, colors: bgColors as CFArray, locations: [0.0, 0.5, 1.0]) {
         ctx.drawLinearGradient(
             bgGrad,
             start: CGPoint(x: rect.minX, y: rect.minY),
@@ -212,159 +155,166 @@ func renderMaster1024() throws -> CGImage {
         )
     }
 
-    // Soft layered aurora lighting
-    let topRightAurora: [CGColor] = [
-        CGColor(red: 0.35, green: 0.45, blue: 1.0, alpha: 0.32),
-        CGColor(red: 0.35, green: 0.45, blue: 1.0, alpha: 0.0),
+    // Subtle multi-hue ambient backlight behind the honeycomb lattice
+    let ambientGlows: [(CGPoint, CGColor, CGFloat)] = [
+        (CGPoint(x: rect.minX + rect.width * 0.25, y: rect.maxY - rect.height * 0.24),
+         CGColor(red: 0.08, green: 0.88, blue: 0.82, alpha: 0.24), rect.width * 0.52),
+        (CGPoint(x: rect.maxX - rect.width * 0.24, y: rect.maxY - rect.height * 0.28),
+         CGColor(red: 0.56, green: 0.34, blue: 0.98, alpha: 0.24), rect.width * 0.52),
+        (CGPoint(x: rect.maxX - rect.width * 0.26, y: rect.minY + rect.height * 0.22),
+         CGColor(red: 0.98, green: 0.38, blue: 0.52, alpha: 0.22), rect.width * 0.50),
+        (CGPoint(x: rect.minX + rect.width * 0.28, y: rect.minY + rect.height * 0.24),
+         CGColor(red: 0.20, green: 0.55, blue: 0.98, alpha: 0.22), rect.width * 0.48),
     ]
-    if let g = CGGradient(colorsSpace: cs, colors: topRightAurora as CFArray, locations: [0.0, 1.0]) {
-        let c = CGPoint(x: rect.maxX - rect.width * 0.16, y: rect.maxY - rect.height * 0.12)
-        ctx.drawRadialGradient(g, startCenter: c, startRadius: 0, endCenter: c, endRadius: rect.width * 0.65, options: [])
+    for (pt, color, radius) in ambientGlows {
+        let zero = color.copy(alpha: 0.0) ?? CGColor(red: 0, green: 0, blue: 0, alpha: 0)
+        if let g = CGGradient(colorsSpace: cs, colors: [color, zero] as CFArray, locations: [0.0, 1.0]) {
+            ctx.drawRadialGradient(g, startCenter: pt, startRadius: 0, endCenter: pt, endRadius: radius, options: [])
+        }
     }
 
-    let bottomLeftAurora: [CGColor] = [
-        CGColor(red: 0.04, green: 0.82, blue: 0.96, alpha: 0.24),
-        CGColor(red: 0.04, green: 0.82, blue: 0.96, alpha: 0.0),
-    ]
-    if let g = CGGradient(colorsSpace: cs, colors: bottomLeftAurora as CFArray, locations: [0.0, 1.0]) {
-        let c = CGPoint(x: rect.minX + rect.width * 0.18, y: rect.minY + rect.height * 0.18)
-        ctx.drawRadialGradient(g, startCenter: c, startRadius: 0, endCenter: c, endRadius: rect.width * 0.58, options: [])
+    // 3. Full seamless honeycomb crystal lattice (Ring 0 center + Ring 1 primary 6 + Ring 2 all 12 outer neighbors)
+    let origin = CGPoint(x: rect.midX, y: rect.midY)
+    let spacing: CGFloat = rect.width * 0.142
+    let cellRadius: CGFloat = spacing * 0.915
+    let cornerRadius: CGFloat = cellRadius * 0.24
+
+    var ring0: [HexCell] = []
+    var ring1: [HexCell] = []
+    var ring2: [HexCell] = []
+    for q in -3...3 {
+        for r in -3...3 {
+            let sCoord = -q - r
+            let dist = max(abs(q), abs(r), abs(sCoord))
+            if dist == 0 {
+                ring0.append(HexCell(q: q, r: r, ring: 0))
+            } else if dist == 1 {
+                ring1.append(HexCell(q: q, r: r, ring: 1))
+            } else if dist == 2 || dist == 3 {
+                ring2.append(HexCell(q: q, r: r, ring: dist))
+            }
+        }
     }
 
-    // Portal geometry (shifted slightly left so the emerging beam + chevron sits optically centered)
-    let portalCenter = CGPoint(x: rect.midX - rect.width * 0.055, y: rect.midY)
-    let rx: CGFloat = rect.width * 0.178
-    let ry: CGFloat = rect.width * 0.295
-    let tilt: CGFloat = -0.32
-    let halfThickness: CGFloat = rect.width * 0.039
-
-    let midEllipse = makeTiltedEllipse(center: portalCenter, rx: rx, ry: ry, tiltRadians: tilt)
-    let outerEllipse = makeTiltedEllipse(center: portalCenter, rx: rx + halfThickness, ry: ry + halfThickness, tiltRadians: tilt)
-    let innerEllipse = makeTiltedEllipse(center: portalCenter, rx: rx - halfThickness, ry: ry - halfThickness, tiltRadians: tilt)
-    let ringBody = midEllipse.copy(strokingWithWidth: halfThickness * 2, lineCap: .round, lineJoin: .round, miterLimit: 10)
-
-    // Subtle luminous portal interior glow inside the ring aperture
-    ctx.saveGState()
-    ctx.addPath(innerEllipse)
-    ctx.clip()
-    let portalGlow: [CGColor] = [
-        CGColor(red: 0.10, green: 0.72, blue: 1.0, alpha: 0.24),
-        CGColor(red: 0.06, green: 0.24, blue: 0.48, alpha: 0.16),
-        CGColor(red: 0.03, green: 0.07, blue: 0.16, alpha: 0.38),
+    // Vibrant continuous crystal spectrum spanning the 7 hero cells:
+    // Mint-Emerald -> Electric Cyan -> Vivid Cobalt -> Orchid Violet -> Rose-Magenta -> Warm Amber-Gold
+    let spectrumColors: [CGColor] = [
+        CGColor(red: 0.14, green: 0.95, blue: 0.74, alpha: 1.0), // mint-emerald
+        CGColor(red: 0.10, green: 0.82, blue: 0.99, alpha: 1.0), // electric cyan
+        CGColor(red: 0.34, green: 0.48, blue: 0.99, alpha: 1.0), // vivid cobalt
+        CGColor(red: 0.72, green: 0.32, blue: 0.98, alpha: 1.0), // orchid violet
+        CGColor(red: 0.98, green: 0.30, blue: 0.54, alpha: 1.0), // magenta-rose
+        CGColor(red: 1.00, green: 0.70, blue: 0.22, alpha: 1.0), // warm luminous gold
     ]
-    if let pg = CGGradient(colorsSpace: cs, colors: portalGlow as CFArray, locations: [0.0, 0.55, 1.0]) {
-        ctx.drawRadialGradient(pg, startCenter: portalCenter, startRadius: 0, endCenter: portalCenter, endRadius: ry, options: [])
-    }
-    ctx.restoreGState()
+    let spectrumLocations: [CGFloat] = [0.0, 0.20, 0.42, 0.62, 0.82, 1.0]
+    let gradStart = CGPoint(x: rect.minX + rect.width * 0.18, y: rect.maxY - rect.height * 0.18)
+    let gradEnd = CGPoint(x: rect.maxX - rect.width * 0.18, y: rect.minY + rect.height * 0.18)
 
-    // 3. Draw the COMPLETE SEAMLESS PORTAL RING (ambient elevation shadow + full glass ring)
-    ctx.saveGState()
-    ctx.setShadow(offset: CGSize(width: 0, height: -14), blur: 30, color: CGColor(red: 0.01, green: 0.03, blue: 0.09, alpha: 0.65))
-    ctx.addPath(ringBody)
-    ctx.setFillColor(CGColor(red: 0.08, green: 0.14, blue: 0.26, alpha: 1.0))
-    ctx.fillPath()
-    ctx.restoreGState()
+    func drawCrystalCell(_ cell: HexCell) {
+        let center = axialToPoint(q: cell.q, r: cell.r, spacing: spacing, origin: origin)
+        // Skip outer ring-3 cells completely outside the squircle
+        if hypot(center.x - origin.x, center.y - origin.y) > rect.width * 0.76 {
+            return
+        }
+        let rScale: CGFloat = switch cell.ring {
+        case 0: 1.03
+        case 1: 1.00
+        default: 0.96
+        }
+        let r = cellRadius * rScale
+        let hex = makeRoundedHexagon(center: center, radius: r, cornerRadius: cornerRadius * rScale)
 
-    drawSeamlessRing(
-        ctx: ctx,
-        outerEllipse: outerEllipse,
-        innerEllipse: innerEllipse,
-        ringBody: ringBody,
-        center: portalCenter,
-        ry: ry
-    )
+        let cellOpacity: CGFloat = switch cell.ring {
+        case 0: 1.00
+        case 1: 0.95
+        case 2: 0.25
+        default: 0.12
+        }
 
-    // 4. Draw the LUMINOUS TUNNEL BEAM + sleek minimalist chevron (passes OVER left side of ring)
-    let beamStart = CGPoint(x: rect.midX - rect.width * 0.34, y: rect.midY - rect.height * 0.15)
-    let beamEnd = CGPoint(x: rect.midX + rect.width * 0.305, y: rect.midY + rect.height * 0.15)
-    let beamCurve = CGMutablePath()
-    beamCurve.move(to: beamStart)
-    beamCurve.addCurve(
-        to: beamEnd,
-        control1: CGPoint(x: rect.midX - rect.width * 0.11, y: rect.midY - rect.height * 0.03),
-        control2: CGPoint(x: rect.midX + rect.width * 0.09, y: rect.midY + rect.height * 0.095)
-    )
+        // Subtle elevation shadow for ring 0 & 1 crystal tiles
+        if cell.ring <= 1 {
+            ctx.saveGState()
+            ctx.setShadow(
+                offset: CGSize(width: 0, height: cell.ring == 0 ? -12 : -8),
+                blur: cell.ring == 0 ? 28 : 18,
+                color: CGColor(red: 0.01, green: 0.02, blue: 0.06, alpha: cell.ring == 0 ? 0.65 : 0.48)
+            )
+            ctx.addPath(hex)
+            ctx.setFillColor(CGColor(red: 0.06, green: 0.08, blue: 0.15, alpha: cellOpacity))
+            ctx.fillPath()
+            ctx.restoreGState()
+        }
 
-    let beamWidth: CGFloat = rect.width * 0.076
-    let beamStroked = beamCurve.copy(strokingWithWidth: beamWidth, lineCap: .round, lineJoin: .round, miterLimit: 10)
-
-    // Symmetrical sleek chevron emerging cleanly in open space to the upper-right of the ring
-    let tip = CGPoint(x: beamEnd.x + rect.width * 0.025, y: beamEnd.y + rect.height * 0.012)
-    let wingTop = CGPoint(x: tip.x - rect.width * 0.118, y: tip.y + rect.height * 0.038)
-    let wingBottom = CGPoint(x: tip.x - rect.width * 0.056, y: tip.y - rect.height * 0.112)
-    let chevronCurve = CGMutablePath()
-    chevronCurve.move(to: wingTop)
-    chevronCurve.addLine(to: tip)
-    chevronCurve.addLine(to: wingBottom)
-    let chevronStroked = chevronCurve.copy(strokingWithWidth: beamWidth * 0.78, lineCap: .round, lineJoin: .round, miterLimit: 10)
-
-    // Soft electric-cyan neon bloom around beam + chevron
-    for path in [beamStroked, chevronStroked] {
+        // Main iridescent spectrum fill clipped to hex
         ctx.saveGState()
-        ctx.setShadow(offset: .zero, blur: 40, color: CGColor(red: 0.10, green: 0.85, blue: 1.0, alpha: 0.62))
-        ctx.addPath(path)
-        ctx.setFillColor(CGColor(red: 0.14, green: 0.86, blue: 1.0, alpha: 0.85))
+        ctx.setAlpha(cellOpacity)
+        ctx.addPath(hex)
+        ctx.clip()
+
+        if let specGrad = CGGradient(colorsSpace: cs, colors: spectrumColors as CFArray, locations: spectrumLocations) {
+            ctx.drawLinearGradient(specGrad, start: gradStart, end: gradEnd, options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+        }
+
+        // Per-cell crystal facet shading (gives each hex individual 3D prism depth!)
+        // Top-left bright glass bevel -> bottom-right subtle deep shadow
+        let facetTop: [CGColor] = [
+            CGColor(red: 1.0, green: 1.0, blue: 1.0, alpha: cell.ring == 0 ? 0.42 : (cell.ring == 1 ? 0.28 : 0.16)),
+            CGColor(red: 1.0, green: 1.0, blue: 1.0, alpha: 0.0),
+            CGColor(red: 0.02, green: 0.04, blue: 0.12, alpha: cell.ring == 0 ? 0.18 : 0.26),
+        ]
+        if let fg = CGGradient(colorsSpace: cs, colors: facetTop as CFArray, locations: [0.0, 0.48, 1.0]) {
+            ctx.drawLinearGradient(
+                fg,
+                start: CGPoint(x: center.x - r * 0.75, y: center.y + r * 0.90),
+                end: CGPoint(x: center.x + r * 0.75, y: center.y - r * 0.90),
+                options: []
+            )
+        }
+
+        // Subtle internal faceted crystal highlight wedge on upper-left half of each hex
+        let wedge = CGMutablePath()
+        wedge.move(to: center)
+        wedge.addLine(to: CGPoint(x: center.x, y: center.y + r * 1.1))
+        wedge.addLine(to: CGPoint(x: center.x - r * 1.05, y: center.y + r * 0.55))
+        wedge.addLine(to: CGPoint(x: center.x - r * 1.05, y: center.y - r * 0.55))
+        wedge.closeSubpath()
+        ctx.addPath(wedge)
+        ctx.setFillColor(CGColor(red: 1.0, green: 1.0, blue: 1.0, alpha: cell.ring == 0 ? 0.16 : 0.10))
         ctx.fillPath()
+
+        // Soft glass prism sheen across the center core cell (elevated proxy hub)
+        if cell.ring == 0 {
+            let coreGlow: [CGColor] = [
+                CGColor(red: 1.0, green: 1.0, blue: 1.0, alpha: 0.46),
+                CGColor(red: 0.88, green: 0.97, blue: 1.0, alpha: 0.16),
+                CGColor(red: 1.0, green: 1.0, blue: 1.0, alpha: 0.0),
+            ]
+            if let cg = CGGradient(colorsSpace: cs, colors: coreGlow as CFArray, locations: [0.0, 0.50, 1.0]) {
+                let glowOrigin = CGPoint(x: center.x - r * 0.22, y: center.y + r * 0.28)
+                ctx.drawRadialGradient(cg, startCenter: glowOrigin, startRadius: 0, endCenter: center, endRadius: r * 1.15, options: [])
+            }
+        }
+
+        ctx.restoreGState()
+
+        // Crisp luminous glass rim border around each hexagon
+        ctx.saveGState()
+        ctx.addPath(hex)
+        ctx.setLineWidth(cell.ring == 0 ? 4.2 : (cell.ring == 1 ? 2.6 : 1.8))
+        ctx.setStrokeColor(CGColor(
+            red: 1.0, green: 1.0, blue: 1.0,
+            alpha: cell.ring == 0 ? 0.78 : (cell.ring == 1 ? 0.34 : 0.16)
+        ))
+        ctx.strokePath()
         ctx.restoreGState()
     }
 
-    // Main luminous gradient fill for beam + chevron
-    let beamColors: [CGColor] = [
-        CGColor(red: 0.09, green: 0.60, blue: 0.98, alpha: 1.0),
-        CGColor(red: 0.22, green: 0.90, blue: 1.00, alpha: 1.0),
-        CGColor(red: 0.92, green: 0.99, blue: 1.00, alpha: 1.0),
-    ]
-    fillGradient(ctx: ctx, path: beamStroked, colors: beamColors, locations: [0.0, 0.52, 1.0], start: beamStart, end: tip)
-    fillGradient(ctx: ctx, path: chevronStroked, colors: beamColors, locations: [0.0, 0.45, 1.0], start: beamStart, end: tip)
+    // Draw outer -> inner -> hero center cell for natural layered depth
+    for cell in ring2 { drawCrystalCell(cell) }
+    for cell in ring1 { drawCrystalCell(cell) }
+    for cell in ring0 { drawCrystalCell(cell) }
 
-    // Bright specular inner core highlight inside the beam
-    let coreStroked = beamCurve.copy(strokingWithWidth: beamWidth * 0.34, lineCap: .round, lineJoin: .round, miterLimit: 10)
-    fillGradient(
-        ctx: ctx,
-        path: coreStroked,
-        colors: [
-            CGColor(red: 0.72, green: 0.96, blue: 1.0, alpha: 0.55),
-            CGColor(red: 1.0, green: 1.0, blue: 1.0, alpha: 0.95),
-        ],
-        locations: [0.0, 1.0],
-        start: beamStart,
-        end: beamEnd
-    )
-
-    // 5. SEAMLESS OVER-CROSSING: Re-draw ONLY the right half of the closed ring OVER the beam!
-    // First cast a realistic contact shadow clipped strictly to the beam silhouette!
-    let rightHalfClip = CGRect(x: portalCenter.x, y: rect.minY, width: rect.maxX - portalCenter.x, height: rect.height)
-
-    ctx.saveGState()
-    ctx.clip(to: rightHalfClip)
-    ctx.addPath(beamStroked)
-    ctx.clip()
-    ctx.setShadow(offset: CGSize(width: -16, height: -8), blur: 24, color: CGColor(red: 0.01, green: 0.04, blue: 0.12, alpha: 0.85))
-    ctx.addPath(ringBody)
-    ctx.setFillColor(CGColor(red: 0.02, green: 0.05, blue: 0.12, alpha: 0.95))
-    ctx.fillPath()
-    ctx.restoreGState()
-
-    // Now paint the exact same seamless closed ring clipped to the right crossing zone — ZERO seam!
-    let rightCrossingBand = CGRect(
-        x: portalCenter.x + rx * 0.15,
-        y: rect.midY - ry * 0.65,
-        width: rect.width * 0.45,
-        height: ry * 1.45
-    )
-    ctx.saveGState()
-    ctx.clip(to: rightCrossingBand)
-    drawSeamlessRing(
-        ctx: ctx,
-        outerEllipse: outerEllipse,
-        innerEllipse: innerEllipse,
-        ringBody: ringBody,
-        center: portalCenter,
-        ry: ry
-    )
-    ctx.restoreGState()
-
-    // 6. Refined macOS liquid-glass inner rim light on the squircle
+    // 4. Subtle macOS liquid-glass inner bezel around squircle
     ctx.saveGState()
     ctx.addPath(squircle)
     ctx.setLineWidth(4.5)
