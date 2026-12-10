@@ -1,0 +1,101 @@
+# AGY Proxy
+
+A lightweight, native macOS menu bar launcher and `agy` CLI proxy manager with **custom `NO_PROXY` / Chromium bypass rules**, **fail-closed protection**, and optional **auto-healing SSH tunnel (`LaunchAgent`)**.
+
+Built in pure Swift 6 + AppKit/SwiftUI with **zero background polling** (`0.0%` idle CPU).
+
+---
+
+## Why AGY Proxy?
+
+When routing Antigravity (Desktop, IDE, or CLI) through an HTTP/HTTPS proxy or a remote SSH tunnel without enabling a global system proxy:
+
+1. **Intranet tools time out when `NO_PROXY` is hardcoded** — if `NO_PROXY` only contains `localhost,127.0.0.1,::1`, CLI tools spawned inside Antigravity (like `glab`, `curl`, internal Git/Vault/API calls) get routed to your overseas proxy and time out.
+2. **Electron single-instance pitfall** — launching an Electron app directly reuses an existing unproxied instance and silently ignores `--proxy-server`.
+3. **SSH tunnels drop after sleep or network changes** — manual `ssh -fNT` tunnels die after laptop sleep and require manual restarts.
+
+**AGY Proxy** solves all three from one tiny menu bar app and a shared configuration directory (`~/.config/agy-proxy/`).
+
+## Features
+
+- **Two Proxy Modes**:
+  - **Existing Proxy**: connect to any local or remote HTTP/HTTPS proxy (e.g. Clash/Mihomo/Surge on `127.0.0.1:7890`).
+  - **Managed SSH Tunnel**: configure an SSH host alias from `~/.ssh/config` and ports; AGY Proxy manages a macOS `LaunchAgent` (`KeepAlive=true`) and automatically reconnects after sleep/wake.
+- **Shared `NO_PROXY` & Chromium `--proxy-bypass-list`**:
+  - Edit once in Settings or `~/.config/agy-proxy/no_proxy.list`.
+  - Automatically generates both `NO_PROXY`/`no_proxy` (comma-separated) and Chromium `--proxy-bypass-list` (semicolon-separated, bracketed `[::1]`, expanding `.corp.example.com` to `*.corp.example.com;corp.example.com`).
+  - Shared by **Antigravity Desktop**, **Antigravity IDE**, **any custom macOS `.app`**, and **`agy` CLI**.
+- **Fail-Closed & Single-Instance Guard**:
+  - Refuses to launch when the configured proxy or SSH tunnel is unreachable (no accidental direct leak).
+  - Detects apps running direct or with an outdated bypass list and offers a clean one-click restart.
+- **One-Click `agy` CLI Wrapper**:
+  - Installs a self-contained, zero-dependency zsh wrapper at `~/.config/agy-proxy/bin/agy` that reads the exact same `runtime.env` and `no_proxy.list`.
+- **Zero Background Polling**:
+  - Event-driven via `NSWorkspace` launch/terminate/wake notifications and on-demand refresh when opening the menu bar dropdown (`0.0%` idle CPU, ~23 MB physical footprint).
+- **Built-in Connectivity Probe**:
+  - Verify your external proxied URL (e.g. `https://antigravity.google/`) and optional internal direct URL via `NO_PROXY`.
+
+---
+
+## Requirements
+
+- macOS 14.0 (Sonoma) or later
+- Swift 6.2+ / Xcode (only required if building from source)
+
+## Build from Source
+
+```bash
+# Run unit tests (Swift Testing)
+swift test
+
+# Build release .app and .dmg (Apple Silicon)
+./scripts/build-app.sh
+
+# Or build a Universal Binary (Apple Silicon + Intel)
+ARCH=universal VERSION=0.1.0 ./scripts/build-app.sh
+```
+
+Output artifacts are created in `dist/`:
+- `dist/AGY Proxy.app`
+- `dist/AGY-Proxy-<version>-<arch>.dmg`
+
+## Installation & Gatekeeper Note
+
+1. Open the `.dmg` and drag **AGY Proxy.app** to `/Applications`.
+2. If you downloaded an ad-hoc signed build (not notarized with an Apple Developer ID), clear the quarantine attribute before opening:
+   ```bash
+   xattr -dr com.apple.quarantine "/Applications/AGY Proxy.app"
+   ```
+3. Open **AGY Proxy**, click the shield-bolt icon in the menu bar, and open **Settings…** (`⌘,`) to configure:
+   - Your proxy endpoint or SSH tunnel host alias (from `~/.ssh/config`)
+   - Your internal domains in **NO_PROXY**
+   - Any additional custom macOS apps under **Apps**
+   - Optional `agy` CLI wrapper under **agy CLI** (add `export PATH="$HOME/.config/agy-proxy/bin:$PATH"` ahead of `~/.local/bin` in `~/.zshenv` or `~/.zshrc`)
+
+## Configuration Files
+
+All state lives in `~/.config/agy-proxy/`:
+
+| File | Purpose |
+|---|---|
+| `config.json` | Proxy mode, SSH tunnel settings, managed apps, probe URLs |
+| `no_proxy.list` | Line-delimited `NO_PROXY` / Chromium bypass entries (editable directly) |
+| `runtime.env` | Auto-generated shell env sourced by the `agy` CLI wrapper |
+| `bin/agy` | Optional fail-closed CLI wrapper |
+| `logs/tunnel.log` | Managed SSH tunnel LaunchAgent output |
+
+## License
+
+[MIT](LICENSE)
+
+---
+
+## 中文简介
+
+**AGY Proxy** 是一个纯 Swift 6 原生 macOS 菜单栏工具，用来统一管理 **Antigravity 桌面端 / Antigravity IDE / 自定义 `.app` / `agy` CLI** 的定向代理：
+
+- **两种代理源**：支持对接已有本地/远端代理（如 `127.0.0.1:7890`），或托管基于 macOS `LaunchAgent` 的 SSH 端口转发隧道（`KeepAlive=true`，休眠唤醒自动重连）。
+- **统一可编辑的 `NO_PROXY` 内网白名单**：同时注入环境变量 `NO_PROXY`/`no_proxy` 和 Chromium `--proxy-bypass-list`，解决工具终端访问公司内网（如 `glab`、内网 Git/Vault）超时的问题。
+- **防直连与单实例检测**：代理/隧道不通时拒绝直连；自动识别已在直连或使用旧白名单运行的 Electron 实例并提示一键重启。
+- **零后台轮询**：基于 `NSWorkspace` 事件和菜单点击按需刷新，待机 **0.0% CPU**。
+- **单应用管理多目标**：内置 Antigravity / Antigravity IDE，并支持在设置中添加任意自定义 `.app`，同时一键安装同步 `agy` CLI 包装层。
